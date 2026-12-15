@@ -89,6 +89,7 @@ public class CommandStreamEngine {
     // rebook tracking
     private final Map<String, Integer> noShowCounts = new HashMap<>(); // appId -> noshow count
     private final Map<String, LocalDate> lastNoShowDate = new HashMap<>();
+    private final Set<String> pendingNoShowRebook = new HashSet<>();
 
     // command stream output
     private final List<String> commandLog = new ArrayList<>();
@@ -257,6 +258,7 @@ public class CommandStreamEngine {
                 .filter(a -> a.getChannel() != Channel.WALK_IN)
                 .filter(a -> a.isEligibleForAllocation())
                 .filter(a -> !allocatedAppIds.contains(a.getApplicationId()))
+                .filter(a -> !pendingNoShowRebook.contains(a.getApplicationId()))
                 .filter(a -> a.getValidationStatus() == ValidationStatus.VALID ||
                              a.getApplicationStatus() == ApplicationStatus.VALIDATED)
                 .collect(Collectors.toList());
@@ -580,6 +582,15 @@ public class CommandStreamEngine {
             return;
         }
 
+        if (appt.getAppointmentDate() == null
+                || apptDate.isBefore(appt.getAppointmentDate())) {
+            commandLog.add("NO_SHOW|" + appId + "|REJECTED|Invalid no-show date");
+            return;
+        }
+
+        // Release the occupied slot so eligible walk-ins can use the vacancy.
+        Slot slot = slots.get(appt.getSlotId());
+        if (slot != null) slot.releaseOne();
         // Record no-show
         appt.setStatus(AppointmentStatus.EXPIRED);
         allocatedAppIds.remove(appId);
@@ -589,6 +600,7 @@ public class CommandStreamEngine {
 
         if (nsCount >= 2 && app != null) {
             // Second no-show: block permanently
+            pendingNoShowRebook.remove(appId);
             app.setApplicationStatus(ApplicationStatus.REJECTED);
             app.setEligibleForAllocation(false);
             app.setBlockingReason("Second no-show: fee forfeited, fresh application required");
@@ -596,6 +608,7 @@ public class CommandStreamEngine {
             commandLog.add("NO_SHOW|" + appId + "|BLOCKED|Second no-show");
         } else {
             // First no-show: allow rebook
+            pendingNoShowRebook.add(appId);
             if (app != null) {
                 app.setApplicationStatus(ApplicationStatus.SUBMITTED);
                 app.setEligibleForAllocation(true); // allow rebook
@@ -640,6 +653,11 @@ public class CommandStreamEngine {
             return;
         }
 
+        if (!pendingNoShowRebook.contains(appId)) {
+            commandLog.add("REBOOK|" + appId + "|REJECTED|No pending first no-show rebooking");
+            return;
+        }
+
         // Check if second no-show
         if (!app.isEligibleForAllocation()) {
             commandLog.add("REBOOK|" + appId + "|REJECTED|Second no-show - fresh application required");
@@ -649,6 +667,10 @@ public class CommandStreamEngine {
         // Free rebook within 30 days of first no-show
         LocalDate noShowDate = lastNoShowDate.get(appId);
         if (noShowDate != null) {
+            if (requestTs.toLocalDate().isBefore(noShowDate)) {
+                commandLog.add("REBOOK|" + appId + "|REJECTED|Rebook request predates no-show");
+                return;
+            }
             long daysSince = Duration.between(noShowDate.atStartOfDay(), requestTs).toDays();
             if (daysSince > 30) {
                 commandLog.add("REBOOK|" + appId + "|REJECTED|Rebook period expired (>30 days since no-show)");
@@ -716,6 +738,7 @@ public class CommandStreamEngine {
 
         allocatedAppIds.add(appId);
         app.setApplicationStatus(ApplicationStatus.ALLOCATED);
+        pendingNoShowRebook.remove(appId);
 
         appointmentsRows.add(new String[]{
             appId,
@@ -959,8 +982,9 @@ public class CommandStreamEngine {
 
     private void ensureSlotsExist(Centre centre, LocalDate date) {
         // Check if we already have slots for this centre+date
-        String prefix = centre.getCentreId() + "|" + date + "|";
-        boolean exists = slots.keySet().stream().anyMatch(k -> k.startsWith(prefix));
+        boolean exists = slots.values().stream()
+                .anyMatch(s -> s.getCentreId().equals(centre.getCentreId())
+                        && s.getDate().equals(date));
         if (exists) return;
 
         // Generate from slot_capacity.csv data
@@ -1304,8 +1328,6 @@ public class CommandStreamEngine {
             String gaps = "";
             if (vr != null && vr.getBlockingGaps() != null && !vr.getBlockingGaps().isEmpty()) {
                 gaps = String.join(";", vr.getBlockingGaps());
-            } else if (app.getBlockingReason() != null) {
-                gaps = app.getBlockingReason();
             }
             rows.add(new String[]{app.getApplicationId(), category, String.valueOf(score), verMode, status, gaps});
         }

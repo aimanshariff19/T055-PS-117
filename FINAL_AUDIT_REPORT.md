@@ -55,9 +55,9 @@ java -jar .\target\T055-PS-117-1.0.0.jar STREAM `
 | Applications loaded | 120 |
 | Documents loaded | 339 |
 | Commands processed | 266 |
-| Successful commands | 232 |
-| Rejected / refused / failed (combined) | 34 |
-| Appointments allocated | 135 |
+| Successful commands | 245 |
+| Rejected / refused / failed (combined) | 21 |
+| Appointments allocated | 112 |
 | Document-blocked applications | 17 |
 | Cancellations | 13 |
 | Successful reschedules | 2 |
@@ -68,7 +68,7 @@ java -jar .\target\T055-PS-117-1.0.0.jar STREAM `
 | Total refunds issued | ₹10,400.00 |
 | Applications forfeited | 6 |
 
-The execution summary combines rejected, refused and failed commands into a single count of 34. It does not independently provide the breakdown of those categories. Therefore, no separate classification is claimed here.
+The execution summary combines rejected, refused and failed commands into a single count of 21. It does not independently provide the breakdown of those categories. Therefore, no separate classification is claimed here.
 
 The application processed the official command stream successfully and reported that all expected output files were generated.
 
@@ -81,18 +81,18 @@ The official command-stream execution generated the following five files in the 
 | Generated report | Verified data records / entries |
 |---|---:|
 | `validation.csv` | 120 |
-| `appointments.csv` | 140 |
+| `appointments.csv` | 130 |
 | `fees.csv` | 120 |
-| `day_sheets.csv` | 132 |
+| `day_sheets.csv` | 122 |
 | `command-log.txt` | 266 |
 
 All five expected files were present after execution. The four CSV row counts were checked using PowerShell `Import-Csv`, and the command log was inspected.
 
-A follow-up verification on 20 November 2026 corrected the appointments export to include only successful allocation and reallocation records, ordered chronologically. The corrected `appointments.csv` contains 140 records: 135 ALLOCATED, 2 RESCHEDULED and 3 WALK_IN_SERVED. Cancellation, no-show, rejected rebooking and refused walk-in events remain available in the command log and internal execution summary; they are not allocation records in this CSV.
+The latest verification, performed using the freshly packaged executable on 20 November 2026, produced 130 appointment records: 112 ALLOCATED, 13 REBOOKED, 2 RESCHEDULED and 3 WALK_IN_SERVED. These are the current observed action counts. Cancellation, no-show, rejected rebooking and refused walk-in events remain available in the command log and execution summary; they are not represented as successful appointment records in this CSV.
 
 The following totals were reported by the application:
 
-- 135 initial appointment allocations.
+- 112 appointments allocated.
 - 17 document-blocked applications.
 - 13 cancellations.
 - 2 successful reschedules.
@@ -263,8 +263,8 @@ This is a documented schema limitation. The report does not claim that the under
 | Official input loading | 120 applications and 339 documents |
 | Command processing | 266 commands processed |
 | Expected output generation | All five files generated |
-| CSV report row counts | Verified; corrected appointments export contains 140 chronological allocation/reallocation records |
-| Command log | Generated and inspected |
+| CSV report row counts | Verified: 120 validation, 130 appointments, 120 fees and 122 day-sheet records |
+| Command log | 266 individual outcomes independently counted and verified |
 | Business-rule edge-case observations | Documented |
 | APN-0016 specification discrepancy | Unresolved and documented |
 | DOC_BLOCK CSV serialization limitation | Unresolved and documented |
@@ -280,4 +280,8 @@ The repository retains its Java CLI implementation, automated tests, supporting 
 
 The APN-0016 rescheduling discrepancy and DOC_BLOCK verification serialization limitation remain explicitly documented and should be considered during final review.
 
-**Overall conclusion:** The Java 17 build, automated tests and official command-stream execution are verified. The appointment CSV export correction was committed and pushed in commit `9b2519b` on 20 November 2026, and its output was checked for the required action types, timestamp format and chronological ordering. The working tree was clean and synchronized with `origin/main` at that commit. The APN-0016 rescheduling discrepancy and DOC_BLOCK verification serialization limitation remain documented and require consideration during final submission review.
+**Overall conclusion:** The Java 17 application was freshly compiled and packaged successfully on 20 November 2026. All 39 automated tests passed, with zero failures, errors or skipped tests. The freshly packaged executable successfully processed all 266 commands in the official sample stream, recording 245 successful commands and 21 rejected, refused or failed outcomes. All five expected output files were generated and independently checked. The CSV reports contained 120 validation records, 130 appointment records, 120 fee records and 122 day-sheet records. The command log contained all 266 individual outcomes.
+
+The latest committed revision is `4be0b83`, matching `origin/main`. However, the local working tree was not clean at the time of the earlier Git inspection: `CommandStreamEngine.java` had uncommitted modifications and `CommandStreamEngine.java.before-rebook-fix.bak` was untracked. No claim of a clean working tree is made.
+
+The following issues remain documented and unresolved: the official sample README requires unused TATKAL quota to be released at the specified release time, while the current quota implementation and edge-case test treat TATKAL quota as non-releasable; the APN-0016 rescheduling discrepancy; and the DOC_BLOCK verification serialization limitation. Passing the automated tests and completing the sample execution do not establish that these specification discrepancies have been resolved. They should be considered during final submission review.
